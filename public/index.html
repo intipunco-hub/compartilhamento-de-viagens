@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Compartilhamento de Viagens Criado por Abel Fernandez</title>
+  <meta name="description" content="Compartilhamento de Viagens Criado por Abel Fernandez — crie uma viagem, envie o link e veja todos juntos no mapa em tempo real, inclusive você." />
+  <meta name="theme-color" content="#1a73e8" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <!-- Leaflet fallback usado automaticamente enquanto uma chave Google Maps API não for configurada -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Mapa ocupando 100% da tela -->
+  <div id="map-viewport" class="map-viewport" aria-label="Mapa interativo da viagem">
+    <div id="map-canvas" class="map-canvas"></div>
+  </div>
+
+  <!-- Banner quando o usuário está escolhendo um destino clicando no mapa -->
+  <div id="pick-destination-banner" class="pick-destination-banner hidden" role="status">
+    <span>Toque em qualquer ponto do mapa para definir o destino</span>
+    <button id="cancel-pick-dest-btn" type="button">Cancelar</button>
+  </div>
+
+  <!-- Controles minimalistas no topo -->
+  <header class="top-bar">
+    <button id="maps-config-btn" class="pill-control is-preview" type="button" title="Configurar chave da Google Maps API">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+        <circle cx="12" cy="10" r="3"></circle>
+      </svg>
+      <span id="maps-engine-label">Modo Prévia</span>
+      <span id="maps-engine-badge" class="pill-badge">Google Maps</span>
+    </button>
+
+    <div id="conn-status-pill" class="pill-control hidden" aria-live="polite">
+      <span class="status-dot"></span>
+      <span id="conn-status-label">Conectando…</span>
+    </div>
+  </header>
+
+  <!-- Notificações rápidas -->
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Tela inicial: Criar viagem ou Entrar com código -->
+  <main id="entry-shell" class="entry-shell" aria-labelledby="app-main-title">
+    <div class="brand-row">
+      <img src="/icon.svg" alt="" class="brand-mark" width="40" height="40" />
+      <div class="brand-copy">
+        <h1 id="app-main-title" class="brand-title">Compartilhamento de Viagens</h1>
+        <p class="brand-author">Criado por Abel Fernandez</p>
+      </div>
+    </div>
+    <p class="brand-subtitle">
+      Compartilhe uma viagem e veja todos os participantes juntos no mapa em tempo real — inclusive você.
+    </p>
+
+    <div class="segmented-tabs" role="tablist" aria-label="Ação da viagem">
+      <button id="tab-create" class="tab-btn active" type="button" role="tab" aria-selected="true">Criar viagem</button>
+      <button id="tab-join" class="tab-btn" type="button" role="tab" aria-selected="false">Entrar com código</button>
+    </div>
+
+    <!-- Formulário: Criar -->
+    <form id="create-trip-form" class="form-stack">
+      <div class="field">
+        <label for="create-trip-name">Nome da viagem</label>
+        <input id="create-trip-name" type="text" maxlength="60" placeholder="Ex.: Viagem para Praia Grande" required />
+      </div>
+
+      <div class="field">
+        <label for="create-user-name">Seu nome</label>
+        <input id="create-user-name" type="text" maxlength="30" placeholder="Como seus amigos vão ver você" required />
+      </div>
+
+      <div class="field">
+        <label>Cor do seu pino no mapa</label>
+        <div id="create-color-row" class="color-row" role="radiogroup" aria-label="Escolha uma cor"></div>
+      </div>
+
+      <button id="create-submit-btn" class="btn-primary" type="submit">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+          <polyline points="16 6 12 2 8 6"></polyline>
+          <line x1="12" y1="2" x2="12" y2="15"></line>
+        </svg>
+        Criar e compartilhar viagem
+      </button>
+    </form>
+
+    <!-- Formulário: Entrar -->
+    <form id="join-trip-form" class="form-stack hidden">
+      <div id="join-trip-preview" class="trip-preview-card hidden">
+        <div>
+          <div id="join-preview-title" class="trip-preview-title">Viagem encontrada</div>
+          <div id="join-preview-meta" class="trip-preview-meta"></div>
+        </div>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+          <polyline points="22 4 12 14.01 9 11.01"></polyline>
+        </svg>
+      </div>
+
+      <div class="field">
+        <label for="join-trip-code">Código da viagem</label>
+        <input id="join-trip-code" class="code-input" type="text" maxlength="8" placeholder="ABC123" autocomplete="off" required />
+      </div>
+
+      <div class="field">
+        <label for="join-user-name">Seu nome</label>
+        <input id="join-user-name" type="text" maxlength="30" placeholder="Seu nome para aparecer no mapa" required />
+      </div>
+
+      <div class="field">
+        <label>Cor do seu pino no mapa</label>
+        <div id="join-color-row" class="color-row" role="radiogroup" aria-label="Escolha uma cor"></div>
+      </div>
+
+      <button id="join-submit-btn" class="btn-primary" type="submit">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+          <polyline points="10 17 15 12 10 7"></polyline>
+          <line x1="15" y1="12" x2="3" y2="12"></line>
+        </svg>
+        Entrar na viagem ao vivo
+      </button>
+    </form>
+
+    <div class="entry-hint">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="16" x2="12" y2="12"></line>
+        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+      </svg>
+      <span>Quem abrir o link compartilhado entra direto no mesmo mapa e vê todo mundo se movendo ao vivo.</span>
+    </div>
+  </main>
+
+  <!-- Painel da viagem ativa (Sidebar no desktop / Bottom sheet no celular) -->
+  <aside id="trip-panel" class="trip-panel is-collapsed hidden" aria-label="Detalhes da viagem">
+    <button id="sheet-toggle-btn" class="sheet-handle-btn" type="button" aria-label="Expandir ou recolher painel">
+      <span class="sheet-handle-bar"></span>
+    </button>
+
+    <div class="trip-header">
+      <div class="trip-header-top">
+        <div style="min-width: 0; flex: 1;">
+          <div style="font-size: 0.68rem; font-weight: 700; color: var(--accent); letter-spacing: 0.01em; margin-bottom: 3px;">Compartilhamento de Viagens · Abel Fernandez</div>
+          <h2 id="active-trip-name" class="trip-title">Viagem em grupo</h2>
+          <div class="trip-meta-row">
+            <button id="copy-code-chip" class="code-chip" type="button" title="Copiar código da viagem">
+              <span id="active-trip-code">------</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+            <span id="active-people-count" class="people-count">1 no mapa</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="share-cta-row">
+        <button id="open-share-btn" class="btn-primary" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3"></circle>
+            <circle cx="6" cy="12" r="3"></circle>
+            <circle cx="18" cy="19" r="3"></circle>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+          </svg>
+          Compartilhar viagem
+        </button>
+        <button id="fit-all-header-btn" class="icon-btn" type="button" title="Mostrar todos no mapa">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3"></path>
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3"></path>
+            <path d="M3 16v3a2 2 0 0 0 2 2h3"></path>
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Destino compartilhado -->
+    <div class="destination-strip">
+      <div class="destination-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+          <circle cx="12" cy="10" r="3"></circle>
+        </svg>
+      </div>
+      <div class="destination-body">
+        <div class="destination-label">Destino / encontro</div>
+        <div id="destination-display" class="destination-name">Nenhum destino definido</div>
+      </div>
+      <div class="destination-actions">
+        <a id="destination-gmaps-link" class="mini-btn accent hidden" href="#" target="_blank" rel="noopener noreferrer" title="Abrir rota no Google Maps">Rota</a>
+        <button id="open-dest-modal-btn" class="mini-btn" type="button">Definir</button>
+      </div>
+    </div>
+
+    <div class="trip-scroll">
+      <!-- Lista em tempo real (inclui você) -->
+      <section>
+        <div class="section-label-row">
+          <span class="section-label">Pessoas na viagem</span>
+          <span id="gps-state-text" style="font-size: 0.72rem; color: var(--text-muted);">Localização ativa</span>
+        </div>
+        <div id="participants-list" class="participants-list"></div>
+      </section>
+
+      <!-- Seu status rápido -->
+      <section>
+        <div class="section-label-row">
+          <span class="section-label">Seu status</span>
+        </div>
+        <div id="status-chips" class="status-chips">
+          <button class="status-chip active" data-status="a_caminho" type="button">A caminho</button>
+          <button class="status-chip" data-status="parado" type="button">Parado</button>
+          <button class="status-chip" data-status="pausa" type="button">Pausa</button>
+          <button class="status-chip" data-status="cheguei" type="button">Cheguei!</button>
+        </div>
+      </section>
+
+      <!-- Avisos rápidos no mapa -->
+      <section>
+        <div class="section-label-row">
+          <span class="section-label">Aviso rápido no mapa</span>
+        </div>
+        <div class="ping-row">
+          <button class="ping-btn" data-ping="Parada rápida para café" type="button">Parada café</button>
+          <button class="ping-btn" data-ping="Trânsito aqui na frente" type="button">Trânsito aqui</button>
+          <button class="ping-btn" data-ping="Chego em cerca de 10 min" type="button">Chego em 10 min</button>
+          <button class="ping-btn" data-ping="Estou esperando aqui" type="button">Estou aqui</button>
+        </div>
+      </section>
+
+      <!-- Modo simulação para testar tudo sem sair de casa -->
+      <section class="sim-box">
+        <button id="sim-toggle-header" class="sim-toggle-btn" type="button" aria-expanded="true">
+          <span>Simular movimento e amigos</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
+        <div id="sim-actions" class="sim-actions">
+          <p class="sim-desc">
+            Teste a viagem em tempo real usando o servidor ao vivo, ou abra o link compartilhado em outra aba/celular.
+          </p>
+          <div class="sim-actions-row">
+            <button id="sim-self-btn" class="sim-btn" type="button">Simular meu trajeto</button>
+            <button id="sim-add-friend-btn" class="sim-btn" type="button">+ Amigo simulado</button>
+          </div>
+          <button id="sim-clear-btn" class="sim-btn hidden" type="button">Remover amigos simulados</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="trip-footer">
+      <div class="footer-controls">
+        <button id="toggle-gps-btn" class="gps-toggle-btn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v3"></path>
+            <path d="M12 19v3"></path>
+            <path d="M2 12h3"></path>
+            <path d="M19 12h3"></path>
+          </svg>
+          <span id="toggle-gps-label">Pausar GPS</span>
+        </button>
+
+        <button id="toggle-wake-btn" class="wake-toggle-btn" type="button" title="Mantém a tela do celular acesa no suporte da moto" aria-pressed="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path>
+            <path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path>
+            <path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path>
+            <path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path>
+            <path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <span id="toggle-wake-label">Tela acesa</span>
+        </button>
+      </div>
+
+      <button id="leave-trip-btn" class="btn-danger-ghost" type="button">Sair</button>
+    </div>
+  </aside>
+
+  <!-- Botões flutuantes no canto direito do mapa -->
+  <div id="map-fab-stack" class="map-fab-stack hidden">
+    <button id="fab-fit-all" class="fab-btn" type="button" title="Enquadrar todos os participantes no mapa">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+        <circle cx="9" cy="7" r="4"></circle>
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+      </svg>
+      <span class="fab-btn-label">Todos no mapa</span>
+    </button>
+
+    <button id="fab-center-me" class="fab-btn fab-circle" type="button" title="Centralizar em mim">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+      </svg>
+    </button>
+
+    <button id="fab-pick-dest" class="fab-btn fab-circle" type="button" title="Marcar destino no mapa">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+        <circle cx="12" cy="10" r="3"></circle>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Cartão compacto do participante focado -->
+  <div id="focus-card" class="focus-card hidden" role="dialog" aria-label="Detalhes do participante">
+    <div class="focus-card-header">
+      <div id="focus-avatar" class="avatar-circle"></div>
+      <div style="min-width: 0;">
+        <div id="focus-name" class="focus-card-title"></div>
+        <div id="focus-sub" class="focus-card-sub"></div>
+      </div>
+      <button id="focus-close-btn" class="focus-card-close" type="button" aria-label="Fechar detalhes">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="focus-card-stats">
+      <div class="focus-stat">
+        <div id="focus-distance" class="focus-stat-val">—</div>
+        <div class="focus-stat-lbl">Distância</div>
+      </div>
+      <div class="focus-stat">
+        <div id="focus-speed" class="focus-stat-val">—</div>
+        <div class="focus-stat-lbl">Velocidade</div>
+      </div>
+      <div class="focus-stat">
+        <div id="focus-updated" class="focus-stat-val">—</div>
+        <div class="focus-stat-lbl">Atualizado</div>
+      </div>
+    </div>
+
+    <div class="focus-card-actions">
+      <a id="focus-gmaps-btn" class="btn-primary" href="#" target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
+      <button id="focus-follow-btn" class="btn-secondary" type="button">Seguir</button>
+    </div>
+  </div>
+
+  <!-- Modal: Compartilhar viagem -->
+  <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="share-modal-title" class="modal-title">Compartilhar viagem</h3>
+          <p class="modal-subtitle">
+            Envie o link ou QR Code. Todos que entrarem verão uns aos outros em tempo real no mapa, inclusive você.
+          </p>
+        </div>
+        <button class="modal-close" data-close-modal="share-modal" type="button" aria-label="Fechar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="qr-frame">
+        <img id="share-qr-img" alt="QR Code da viagem" width="176" height="176" />
+        <div id="share-code-big" class="qr-code-text">------</div>
+      </div>
+
+      <div class="share-link-box">
+        <input id="share-link-input" type="text" readonly aria-label="Link da viagem" />
+        <button id="copy-link-btn" class="btn-secondary" type="button">Copiar</button>
+      </div>
+
+      <div class="share-buttons-grid">
+        <a id="share-whatsapp-btn" class="btn-whatsapp" href="#" target="_blank" rel="noopener noreferrer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+          </svg>
+          Enviar pelo WhatsApp
+        </a>
+        <button id="native-share-btn" class="btn-secondary hidden" type="button">Compartilhar por outro app</button>
+        <button id="open-new-tab-btn" class="btn-secondary" type="button">Abrir link em nova aba (testar 2 pessoas)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Definir destino -->
+  <div id="dest-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dest-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="dest-modal-title" class="modal-title">Destino ou ponto de encontro</h3>
+          <p class="modal-subtitle">Busque um endereço/lugar ou toque diretamente no mapa.</p>
+        </div>
+        <button class="modal-close" data-close-modal="dest-modal" type="button" aria-label="Fechar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="dest-search-form" class="share-link-box" style="margin-bottom: 6px;">
+        <input id="dest-search-input" type="text" placeholder="Ex.: Parque Ibirapuera, São Paulo" autocomplete="off" />
+        <button id="dest-search-btn" class="btn-secondary" type="submit">Buscar</button>
+      </form>
+
+      <div id="dest-search-results" class="search-results"></div>
+
+      <div style="display: flex; gap: 8px; margin-top: 14px;">
+        <button id="dest-pick-on-map-btn" class="btn-primary" style="flex: 1; height: 42px; font-size: 0.88rem;" type="button">Escolher clicando no mapa</button>
+        <button id="dest-clear-btn" class="btn-danger-ghost hidden" type="button">Remover</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Configurar Google Maps API Key -->
+  <div id="maps-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="maps-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="maps-modal-title" class="modal-title">Configurar Google Maps</h3>
+          <p class="modal-subtitle">Ative o mapa oficial do Google Maps usando sua chave da API.</p>
+        </div>
+        <button class="modal-close" data-close-modal="maps-modal" type="button" aria-label="Fechar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="config-note">
+        Enquanto não houver chave configurada, o app roda automaticamente em <strong>Modo Prévia (OpenStreetMap)</strong> com todas as funções de compartilhamento ao vivo ativas.<br /><br />
+        Para usar o <strong>Google Maps oficial</strong>, crie uma chave no Google Cloud Console com <code>Maps JavaScript API</code> ativada e cole abaixo (ou salve em <code>GOOGLE_MAPS_API_KEY</code> no arquivo <code>.env</code> do servidor).
+      </div>
+
+      <form id="maps-key-form" class="form-stack">
+        <div class="field">
+          <label for="google-maps-key-input">Chave da Google Maps JavaScript API</label>
+          <input id="google-maps-key-input" type="text" placeholder="AIza..." autocomplete="off" />
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn-primary" style="flex: 1; height: 42px;" type="submit">Usar Google Maps</button>
+          <button id="maps-use-preview-btn" class="btn-secondary" type="button">Modo prévia</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/js/utils.js"></script>
+  <script src="/js/map-adapter.js"></script>
+  <script src="/js/simulator.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

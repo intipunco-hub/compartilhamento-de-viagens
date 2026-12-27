@@ -1,0 +1,19 @@
+# Blueprint de deploy para o Render (https://render.com)
+# Dica: para viagens de moto reais com até 20 participantes, use um plano
+# sempre ativo ("starter") para evitar que o servidor hiberne no meio do trajeto.
+services:
+  - type: web
+    name: compartilhamento-de-viagens
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: GOOGLE_MAPS_MAP_ID
+        sync: false

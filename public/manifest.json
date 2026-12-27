@@ -1,0 +1,18 @@
+{
+  "name": "Compartilhamento de Viagens Criado por Abel Fernandez",
+  "short_name": "Abel Fernandez",
+  "description": "Compartilhamento de Viagens Criado por Abel Fernandez — compartilhe sua viagem e veja todos os participantes no mapa em tempo real.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#1a73e8",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
