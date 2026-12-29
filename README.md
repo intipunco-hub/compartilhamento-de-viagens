@@ -41,7 +41,7 @@ Este repositório já inclui o arquivo [`render.yaml`](render.yaml):
    - **Health Check:** `/api/health`
 4. *(Opcional, recomendado para o mapa oficial)* Adicione a variável de ambiente:
    - `GOOGLE_MAPS_API_KEY` = sua chave do Google Cloud Console com **Maps JavaScript API** ativada.
-5. Para uma viagem real com até 20 motos, prefira um plano **sempre ativo (`starter`)** para que o servidor não hiberne e não perca as viagens abertas em memória.
+5. O Blueprint já está configurado no **plano gratuito (`free` — US$ 0/mês)**: ele continua ativo enquanto recebe mensagens WebSocket das motos e hiberna apenas após 15 minutos sem tráfego (levando ~1 min para acordar no próximo acesso). Caso queira estabilidade extra sem reinícios ou espera ao abrir o link, você pode mudar para o plano pago (`0.5c-512mb`, antigo `starter`) quando quiser no painel do Render.
 
 > Também funciona facilmente no **Railway**, **Fly.io** ou qualquer VPS Node.js 20+.
 

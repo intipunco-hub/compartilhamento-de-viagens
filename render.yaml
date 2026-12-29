@@ -1,11 +1,11 @@
 # Blueprint de deploy para o Render (https://render.com)
-# Dica: para viagens de moto reais com até 20 participantes, use um plano
-# sempre ativo ("starter") para evitar que o servidor hiberne no meio do trajeto.
+# Configurado no plano gratuito ("free"). O servidor permanece ativo enquanto
+# recebe mensagens WebSocket (ex.: motos enviando GPS) e hiberna após 15 min sem tráfego.
 services:
   - type: web
     name: compartilhamento-de-viagens
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /api/health
