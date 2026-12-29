@@ -114,11 +114,16 @@ function serializeTrip(room) {
     updatedAt: room.updatedAt,
     expiresAt: room.expiresAt,
     destination: room.destination,
+    regroupPoint: room.regroupPoint || null,
+    convoyAlertMeters: room.convoyAlertMeters,
     participantCount: participants.length,
     onlineCount: participants.filter((p) => p.online).length,
     participants
   };
 }
+
+const ALLOWED_ALERT_METERS = new Set([0, 500, 1000, 2000, 5000, 10000]);
+const DEFAULT_ALERT_METERS = 2000;
 
 function getOrCreateTrip(code, options = {}) {
   const normalized = normalizeCode(code);
@@ -140,6 +145,8 @@ function getOrCreateTrip(code, options = {}) {
       updatedAt: now,
       expiresAt: now + TRIP_TTL_MS,
       destination: options.destination || null,
+      regroupPoint: null,
+      convoyAlertMeters: DEFAULT_ALERT_METERS,
       participants: new Map(),
       sockets: new Map() // userId -> Set<WebSocket>
     };
@@ -556,13 +563,54 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    // 5. Renomear viagem
+    // 4b. Definir ou encerrar ponto de reagrupamento do comboio (preserva o destino final!)
+    if (msg.type === 'set_regroup') {
+      if (msg.regroup === null) {
+        boundRoom.regroupPoint = null;
+      } else if (
+        msg.regroup &&
+        isValidCoord(Number(msg.regroup.lat), Number(msg.regroup.lng))
+      ) {
+        boundRoom.regroupPoint = {
+          name: cleanText(msg.regroup.name, 70, `Posição de ${participant.name}`),
+          lat: Number(msg.regroup.lat),
+          lng: Number(msg.regroup.lng),
+          message: cleanText(msg.regroup.message, 100, 'Reagrupamento do comboio'),
+          setBy: participant.name,
+          setById: participant.userId,
+          at: now
+        };
+      } else {
+        return;
+      }
+
+      broadcast(boundRoom, {
+        type: 'regroup_updated',
+        regroupPoint: boundRoom.regroupPoint,
+        updatedBy: participant.name
+      });
+      return;
+    }
+
+    // 5. Atualizar dados da viagem (nome e limite de alerta do comboio)
     if (msg.type === 'update_trip') {
+      let changed = false;
       if (typeof msg.name === 'string') {
         boundRoom.name = cleanText(msg.name, 60, boundRoom.name);
+        changed = true;
+      }
+      if (msg.convoyAlertMeters !== undefined) {
+        const meters = Number(msg.convoyAlertMeters);
+        if (ALLOWED_ALERT_METERS.has(meters)) {
+          boundRoom.convoyAlertMeters = meters;
+          changed = true;
+        }
+      }
+      if (changed) {
         broadcast(boundRoom, {
           type: 'trip_updated',
           name: boundRoom.name,
+          convoyAlertMeters: boundRoom.convoyAlertMeters,
           updatedBy: participant.name
         });
       }

@@ -1700,3 +1700,387 @@ input:focus-visible {
     left: calc(50% + var(--sidebar-width) / 2);
   }
 }
+
+/* ---------- ALERTA DE COMBOIO E REAGRUPAMENTO ---------- */
+
+.share-cta-row {
+  grid-template-columns: 1fr 1fr auto;
+}
+
+.btn-regroup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.85rem;
+  font-weight: 700;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.btn-regroup:hover {
+  background: #fde68a;
+}
+
+.btn-regroup:active {
+  transform: scale(0.98);
+}
+
+.btn-regroup-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: var(--radius-sm);
+  background: #d97706;
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.28);
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.btn-regroup-primary:hover {
+  background: #b45309;
+}
+
+.btn-regroup-primary:active {
+  transform: scale(0.985);
+}
+
+/* Banner flutuante de reagrupamento no topo */
+.regroup-banner {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--radius-md);
+  background: #17202e;
+  color: #ffffff;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  max-width: min(520px, calc(100vw - 32px));
+  animation: float-in 0.22s ease;
+}
+
+.regroup-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.regroup-banner-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #f59e0b;
+  color: #17202e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.regroup-banner-copy {
+  min-width: 0;
+}
+
+.regroup-banner-title {
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #fde68a;
+  line-height: 1.2;
+}
+
+.regroup-banner-sub {
+  font-size: 0.77rem;
+  color: rgba(255, 255, 255, 0.86);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.regroup-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.regroup-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.14s ease;
+}
+
+.regroup-banner-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.regroup-banner-btn.is-primary {
+  background: #f59e0b;
+  color: #17202e;
+}
+
+.regroup-banner-btn.is-primary:hover {
+  background: #fbbf24;
+}
+
+.regroup-banner-btn.is-ghost {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.regroup-banner-btn.is-ghost:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+/* Card de alerta de quem ficou para trás */
+.lag-alert-card {
+  border-radius: var(--radius-sm);
+  background: #fff8eb;
+  border: 1px solid #f59e0b;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lag-alert-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lag-alert-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #d97706;
+  animation: pulse-soft 1.2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.lag-alert-title {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.lag-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lag-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.79rem;
+  color: #78350f;
+}
+
+.lag-alert-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.lag-alert-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.mini-btn.warning {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+}
+
+.mini-btn.warning:hover {
+  background: #b45309;
+}
+
+/* Configurações do comboio */
+.convoy-settings {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  padding: 10px 11px;
+}
+
+.convoy-threshold-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.convoy-select-label {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.convoy-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sound-toggle-btn {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  transition: all 0.14s ease;
+}
+
+.sound-toggle-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(26, 115, 232, 0.3);
+  color: var(--accent);
+}
+
+/* Destaque na lista e no mapa para quem ficou para trás */
+.participant-row.is-lagging {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.tag-lag {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #fef3c7;
+  color: #b45309;
+  flex-shrink: 0;
+}
+
+.rj-marker.is-lagging .rj-marker-halo {
+  background: #d97706;
+  opacity: 0.42;
+  width: 52px;
+  height: 52px;
+}
+
+.rj-marker.is-lagging .rj-marker-core {
+  box-shadow: 0 0 0 3px #f59e0b, 0 4px 12px rgba(217, 119, 6, 0.4);
+}
+
+/* Pino de Reagrupamento no mapa */
+.rj-regroup-marker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, -100%);
+  cursor: pointer;
+}
+
+.rj-regroup-label {
+  margin-bottom: 5px;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: #b45309;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 800;
+  box-shadow: 0 3px 10px rgba(180, 83, 9, 0.4);
+}
+
+.rj-regroup-pulse {
+  position: absolute;
+  bottom: -6px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(245, 158, 11, 0.35);
+  animation: marker-pulse 1.8s ease-out infinite;
+  pointer-events: none;
+}
+
+.rj-regroup-pin {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50% 50% 50% 0;
+  background: #d97706;
+  border: 3px solid #ffffff;
+  transform: rotate(-45deg);
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rj-regroup-pin::after {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fef3c7;
+}
+
+@media (max-width: 780px) {
+  .regroup-banner {
+    top: 52px;
+    left: 10px;
+    right: 10px;
+    transform: none;
+    max-width: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .regroup-banner-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (min-width: 781px) {
+  .regroup-banner {
+    left: calc(50% + var(--sidebar-width) / 2);
+  }
+}

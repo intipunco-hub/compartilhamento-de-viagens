@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rotajuntos-v3';
+const CACHE_NAME = 'rotajuntos-v4';
 const STATIC_ASSETS = [
   '/',
   '/css/style.css',

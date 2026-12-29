@@ -15,6 +15,8 @@ Pensado também para **viagens de moto e comboios de até 20 participantes**: le
   - **QR Code** gerado localmente pelo servidor (`/api/qr`)
   - Compartilhamento nativo no celular
 - **Otimizado para viagens de moto (até 20 motos)**:
+  - **Alerta automático de quem ficou para trás**: destaca no mapa (anel âmbar) e na lista quando uma moto se afasta do grupo além do limite escolhido (`500 m`, `1 km`, `2 km`, `5 km`, `10 km` ou `Desligado`), com botões diretos **Ver**, **Rota** e som opcional.
+  - **Botão de reagrupamento em 1 toque**: marca um ponto de encontro especial no mapa e alerta todo o comboio em destaque (com rota direta no Google Maps) **sem apagar o destino final da viagem**.
   - Botão **Tela acesa** (Screen Wake Lock) para não apagar a tela no suporte do guidão.
   - Envio inteligente de GPS (envia a cada **3 segundos** ou imediatamente ao deslocar **25m+**), economizando bateria e dados móveis.
   - Tolerância de **90 segundos** para reconexão em túneis e trechos sem sinal 4G.

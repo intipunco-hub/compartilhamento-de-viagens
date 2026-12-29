@@ -21,10 +21,31 @@
     <div id="map-canvas" class="map-canvas"></div>
   </div>
 
-  <!-- Banner quando o usuário está escolhendo um destino clicando no mapa -->
+  <!-- Banner quando o usuário está escolhendo um destino ou ponto de reagrupamento no mapa -->
   <div id="pick-destination-banner" class="pick-destination-banner hidden" role="status">
-    <span>Toque em qualquer ponto do mapa para definir o destino</span>
+    <span id="pick-destination-banner-text">Toque em qualquer ponto do mapa para definir o destino</span>
     <button id="cancel-pick-dest-btn" type="button">Cancelar</button>
+  </div>
+
+  <!-- Banner flutuante quando há um reagrupamento ativo no comboio -->
+  <div id="regroup-alert-banner" class="regroup-banner hidden" role="alert" aria-live="assertive">
+    <div class="regroup-banner-main">
+      <div class="regroup-banner-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
+          <line x1="4" y1="22" x2="4" y2="15"></line>
+        </svg>
+      </div>
+      <div class="regroup-banner-copy">
+        <div id="regroup-banner-title" class="regroup-banner-title">Reagrupamento ativo</div>
+        <div id="regroup-banner-sub" class="regroup-banner-sub"></div>
+      </div>
+    </div>
+    <div class="regroup-banner-actions">
+      <button id="regroup-banner-view-btn" class="regroup-banner-btn" type="button">Ver</button>
+      <a id="regroup-banner-route-btn" class="regroup-banner-btn is-primary" href="#" target="_blank" rel="noopener noreferrer">Rota</a>
+      <button id="regroup-banner-clear-btn" class="regroup-banner-btn is-ghost" type="button" title="Encerrar reagrupamento">Encerrar</button>
+    </div>
   </div>
 
   <!-- Controles minimalistas no topo -->
@@ -173,7 +194,14 @@
             <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
             <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
           </svg>
-          Compartilhar viagem
+          Compartilhar
+        </button>
+        <button id="open-regroup-btn" class="btn-regroup" type="button" title="Chamar o comboio para reagrupar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
+            <line x1="4" y1="22" x2="4" y2="15"></line>
+          </svg>
+          Reagrupar
         </button>
         <button id="fit-all-header-btn" class="icon-btn" type="button" title="Mostrar todos no mapa">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -205,6 +233,18 @@
     </div>
 
     <div class="trip-scroll">
+      <!-- Alerta automático de quem ficou para trás -->
+      <section id="lag-alert-banner" class="lag-alert-card hidden" role="alert" aria-live="polite">
+        <div class="lag-alert-header">
+          <span class="lag-alert-dot" aria-hidden="true"></span>
+          <strong id="lag-alert-title" class="lag-alert-title">Alerta do comboio</strong>
+        </div>
+        <div id="lag-alert-list" class="lag-alert-list"></div>
+        <div class="lag-alert-actions">
+          <button id="lag-alert-regroup-btn" class="mini-btn warning" type="button">Pedir reagrupamento</button>
+        </div>
+      </section>
+
       <!-- Lista em tempo real (inclui você) -->
       <section>
         <div class="section-label-row">
@@ -212,6 +252,27 @@
           <span id="gps-state-text" style="font-size: 0.72rem; color: var(--text-muted);">Localização ativa</span>
         </div>
         <div id="participants-list" class="participants-list"></div>
+      </section>
+
+      <!-- Configuração do alerta de comboio -->
+      <section class="convoy-settings">
+        <div class="section-label-row" style="margin-bottom: 6px;">
+          <span class="section-label">Alerta de separação</span>
+          <button id="toggle-sound-btn" class="sound-toggle-btn" type="button" aria-pressed="false" title="Tocar aviso sonoro quando alguém ficar para trás ou pedir reagrupamento">
+            <span id="toggle-sound-label">Som: desligado</span>
+          </button>
+        </div>
+        <div class="convoy-threshold-row">
+          <label for="convoy-alert-select" class="convoy-select-label">Avisar se afastar mais de:</label>
+          <select id="convoy-alert-select" class="convoy-select" aria-label="Distância máxima para alerta do comboio">
+            <option value="500">500 m</option>
+            <option value="1000">1 km</option>
+            <option value="2000" selected>2 km</option>
+            <option value="5000">5 km</option>
+            <option value="10000">10 km</option>
+            <option value="0">Desligado</option>
+          </select>
+        </div>
       </section>
 
       <!-- Seu status rápido -->
@@ -424,6 +485,53 @@
       <div style="display: flex; gap: 8px; margin-top: 14px;">
         <button id="dest-pick-on-map-btn" class="btn-primary" style="flex: 1; height: 42px; font-size: 0.88rem;" type="button">Escolher clicando no mapa</button>
         <button id="dest-clear-btn" class="btn-danger-ghost hidden" type="button">Remover</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Reagrupamento do comboio -->
+  <div id="regroup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="regroup-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="regroup-modal-title" class="modal-title">Pedir reagrupamento</h3>
+          <p class="modal-subtitle">
+            Envia um aviso em destaque para todos os participantes com o ponto de encontro (sem apagar o destino final).
+          </p>
+        </div>
+        <button class="modal-close" data-close-modal="regroup-modal" type="button" aria-label="Fechar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="form-stack">
+        <div class="field">
+          <label for="regroup-message-input">Recado para o grupo (opcional)</label>
+          <input id="regroup-message-input" type="text" maxlength="100" placeholder="Ex.: Vamos reagrupar aqui antes da serra!" />
+          <div class="ping-row" style="margin-top: 4px;">
+            <button class="ping-btn regroup-preset-btn" data-msg="Vamos reagrupar aqui!" type="button">Vamos reagrupar</button>
+            <button class="ping-btn regroup-preset-btn" data-msg="Parada no posto para esperar o grupo" type="button">Parada no posto</button>
+            <button class="ping-btn regroup-preset-btn" data-msg="Aguardando quem ficou para trás" type="button">Esperando atrás</button>
+          </div>
+        </div>
+
+        <div class="share-buttons-grid">
+          <button id="regroup-here-btn" class="btn-regroup-primary" type="button">
+            Reagrupar na minha posição atual
+          </button>
+          <button id="regroup-dest-btn" class="btn-secondary hidden" type="button">
+            Reagrupar no destino da viagem
+          </button>
+          <button id="regroup-pick-map-btn" class="btn-secondary" type="button">
+            Escolher outro ponto no mapa
+          </button>
+          <button id="regroup-clear-btn" class="btn-danger-ghost hidden" type="button">
+            Encerrar reagrupamento ativo
+          </button>
+        </div>
       </div>
     </div>
   </div>

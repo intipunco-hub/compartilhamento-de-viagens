@@ -2,9 +2,9 @@
 window.RJMapAdapter = (() => {
   const { getInitials, createEl } = window.RJUtils;
 
-  function buildMarkerDom(participant, isSelf, isSelected) {
+  function buildMarkerDom(participant, isSelf, isSelected, isLagging) {
     const root = createEl('div', {
-      className: `rj-marker${participant.online === false ? ' is-offline' : ''}${isSelected ? ' is-selected' : ''}`
+      className: `rj-marker${participant.online === false ? ' is-offline' : ''}${isSelected ? ' is-selected' : ''}${isLagging ? ' is-lagging' : ''}`
     });
     root.style.setProperty('--marker-color', participant.color || '#1A73E8');
 
@@ -33,10 +33,11 @@ window.RJMapAdapter = (() => {
     return { root, bubble, label, heading, core };
   }
 
-  function updateMarkerDom(dom, participant, isSelf, isSelected) {
+  function updateMarkerDom(dom, participant, isSelf, isSelected, isLagging) {
     dom.root.style.setProperty('--marker-color', participant.color || '#1A73E8');
     dom.root.classList.toggle('is-offline', participant.online === false);
     dom.root.classList.toggle('is-selected', Boolean(isSelected));
+    dom.root.classList.toggle('is-lagging', Boolean(isLagging));
     dom.label.textContent = isSelf ? `${participant.name} (Você)` : participant.name;
     dom.core.textContent = getInitials(participant.name);
 
@@ -58,6 +59,20 @@ window.RJMapAdapter = (() => {
     const pin = createEl('div', { className: 'rj-dest-pin' });
     root.appendChild(label);
     root.appendChild(pin);
+    return { root, label };
+  }
+
+  function buildRegroupDom(regroup) {
+    const root = createEl('div', { className: 'rj-regroup-marker' });
+    const pulse = createEl('div', { className: 'rj-regroup-pulse' });
+    const label = createEl('div', {
+      className: 'rj-regroup-label',
+      text: `Reagrupar · ${regroup.name || 'Ponto'}`
+    });
+    const badge = createEl('div', { className: 'rj-regroup-pin' });
+    root.appendChild(label);
+    root.appendChild(pulse);
+    root.appendChild(badge);
     return { root, label };
   }
 
@@ -169,6 +184,8 @@ window.RJMapAdapter = (() => {
       this.trails = new Map(); // userId -> polyline
       this.destMarker = null;
       this.destDom = null;
+      this.regroupMarker = null;
+      this.regroupDom = null;
       this.onMapClick = null;
       this.googleOverlayClass = null;
       this.container = null;
@@ -259,7 +276,7 @@ window.RJMapAdapter = (() => {
       });
     }
 
-    upsertParticipant(participant, { isSelf = false, isSelected = false, onClick = null } = {}) {
+    upsertParticipant(participant, { isSelf = false, isSelected = false, isLagging = false, onClick = null } = {}) {
       if (!this.map || participant.lat == null || participant.lng == null) return;
 
       const targetLat = participant.lat;
@@ -267,8 +284,8 @@ window.RJMapAdapter = (() => {
       const existing = this.markers.get(participant.userId);
 
       if (!existing) {
-        const dom = buildMarkerDom(participant, isSelf, isSelected);
-        updateMarkerDom(dom, participant, isSelf, isSelected);
+        const dom = buildMarkerDom(participant, isSelf, isSelected, isLagging);
+        updateMarkerDom(dom, participant, isSelf, isSelected, isLagging);
 
         if (this.engine === 'google') {
           const pos = new window.google.maps.LatLng(targetLat, targetLng);
@@ -291,7 +308,7 @@ window.RJMapAdapter = (() => {
           });
           const marker = window.L.marker([targetLat, targetLng], {
             icon,
-            zIndexOffset: isSelected ? 1000 : (isSelf ? 500 : 100)
+            zIndexOffset: isSelected ? 1000 : (isLagging ? 750 : (isSelf ? 500 : 100))
           }).addTo(this.map);
           if (onClick) {
             marker.on('click', (e) => {
@@ -311,11 +328,11 @@ window.RJMapAdapter = (() => {
         return;
       }
 
-      updateMarkerDom(existing.dom, participant, isSelf, isSelected);
+      updateMarkerDom(existing.dom, participant, isSelf, isSelected, isLagging);
       if (this.engine === 'leaflet') {
-        existing.handle.setZIndexOffset(isSelected ? 1000 : (isSelf ? 500 : 100));
+        existing.handle.setZIndexOffset(isSelected ? 1000 : (isLagging ? 750 : (isSelf ? 500 : 100)));
       } else {
-        existing.dom.root.style.zIndex = isSelected ? '30' : (isSelf ? '20' : '10');
+        existing.dom.root.style.zIndex = isSelected ? '30' : (isLagging ? '25' : (isSelf ? '20' : '10'));
       }
 
       // Animação suave entre atualizações GPS (evita saltos bruscos)
@@ -480,6 +497,52 @@ window.RJMapAdapter = (() => {
       }
     }
 
+    setRegroupPoint(regroup, onClick = null) {
+      if (!this.map) return;
+      if (!regroup) {
+        if (this.regroupMarker) {
+          if (this.engine === 'google') this.regroupMarker.setMap(null);
+          else this.map.removeLayer(this.regroupMarker);
+          this.regroupMarker = null;
+          this.regroupDom = null;
+        }
+        return;
+      }
+
+      if (!this.regroupMarker) {
+        this.regroupDom = buildRegroupDom(regroup);
+        if (this.engine === 'google') {
+          const pos = new window.google.maps.LatLng(regroup.lat, regroup.lng);
+          this.regroupMarker = new this.googleOverlayClass(pos, this.regroupDom.root, onClick);
+          this.regroupMarker.setMap(this.map);
+        } else {
+          const icon = window.L.divIcon({
+            html: this.regroupDom.root,
+            className: 'rj-leaflet-icon',
+            iconSize: [0, 0],
+            iconAnchor: [0, 0]
+          });
+          this.regroupMarker = window.L.marker([regroup.lat, regroup.lng], {
+            icon,
+            zIndexOffset: 920
+          }).addTo(this.map);
+          if (onClick) {
+            this.regroupMarker.on('click', (e) => {
+              window.L.DomEvent.stopPropagation(e);
+              onClick();
+            });
+          }
+        }
+      } else {
+        this.regroupDom.label.textContent = `Reagrupar · ${regroup.name || 'Ponto'}`;
+        if (this.engine === 'google') {
+          this.regroupMarker.setPosition(new window.google.maps.LatLng(regroup.lat, regroup.lng));
+        } else {
+          this.regroupMarker.setLatLng([regroup.lat, regroup.lng]);
+        }
+      }
+    }
+
     panTo(lat, lng, minZoom = 15) {
       if (!this.map) return;
       if (this.engine === 'google') {
@@ -558,6 +621,8 @@ window.RJMapAdapter = (() => {
       this.trails.clear();
       this.destMarker = null;
       this.destDom = null;
+      this.regroupMarker = null;
+      this.regroupDom = null;
       if (this.map && this.engine === 'leaflet') {
         try {
           this.map.remove();

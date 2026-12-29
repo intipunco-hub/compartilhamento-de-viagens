@@ -26,6 +26,8 @@
   const GPS_MIN_DISTANCE_M = 25; // envia imediatamente se mover 25m+
   const LS_GMAPS_KEY = 'rotajuntos_google_maps_key';
   const LS_FORCE_PREVIEW = 'rotajuntos_force_preview';
+  const LS_SOUND_ENABLED = 'rotajuntos_convoy_sound';
+  const LAG_TOAST_COOLDOWN_MS = 2 * 60 * 1000;
 
   const state = {
     userId: getOrCreateUserId(),
@@ -35,12 +37,16 @@
     activeGoogleKey: null,
     activeEngine: 'leaflet',
 
-    trip: null, // { code, name, hostId, destination }
+    trip: null, // { code, name, hostId, destination, regroupPoint, convoyAlertMeters }
     participants: new Map(), // userId -> Participant
     trails: new Map(), // userId -> [{ lat, lng }]
+    laggingMap: new Map(), // userId -> { distMeters, label }
+    lagAlertCooldown: new Map(), // userId -> timestamp
     selectedUserId: null,
     followUserId: null,
     pickingDestination: false,
+    pickingMode: 'destination', // 'destination' | 'regroup'
+    soundEnabled: localStorage.getItem(LS_SOUND_ENABLED) === '1',
     gpsSharing: true,
     gpsStatus: 'idle', // idle | active | denied | paused
     gpsWatchId: null,
@@ -156,11 +162,20 @@
       mapCtrl.setDestination(null);
     }
 
+    if (state.trip?.regroupPoint) {
+      mapCtrl.setRegroupPoint(state.trip.regroupPoint, () => {
+        mapCtrl.panTo(state.trip.regroupPoint.lat, state.trip.regroupPoint.lng, 16);
+      });
+    } else {
+      mapCtrl.setRegroupPoint(null);
+    }
+
     for (const participant of state.participants.values()) {
       if (participant.lat != null && participant.lng != null) {
         mapCtrl.upsertParticipant(participant, {
           isSelf: participant.userId === state.userId,
           isSelected: participant.userId === state.selectedUserId,
+          isLagging: state.laggingMap.has(participant.userId),
           onClick: () => selectParticipant(participant.userId, true)
         });
       }
@@ -321,7 +336,9 @@
         code: trip.code,
         name: trip.name,
         hostId: trip.hostId,
-        destination: trip.destination || null
+        destination: trip.destination || null,
+        regroupPoint: trip.regroupPoint || null,
+        convoyAlertMeters: trip.convoyAlertMeters !== undefined ? Number(trip.convoyAlertMeters) : 2000
       };
 
       state.participants.clear();
@@ -339,9 +356,12 @@
       }
 
       showActiveTripUI();
+      evaluateConvoySpread(true);
       rerenderAllOnMap();
       renderParticipantsList();
       renderDestinationStrip();
+      renderRegroupBanner();
+      syncConvoySettingsUi();
       updateSimButtons();
 
       // Inicia GPS (ou ponto inicial se ainda não tiver)
@@ -365,12 +385,9 @@
       state.participants.set(p.userId, p);
       if (p.lat != null && p.lng != null) {
         pushTrailPoint(p.userId, p.lat, p.lng);
-        mapCtrl.upsertParticipant(p, {
-          isSelf: p.userId === state.userId,
-          isSelected: p.userId === state.selectedUserId,
-          onClick: () => selectParticipant(p.userId, true)
-        });
       }
+      evaluateConvoySpread(false);
+      rerenderAllOnMap();
       renderParticipantsList();
       updateSimButtons();
       if (!msg.reconnected && p.userId !== state.userId) {
@@ -393,11 +410,18 @@
       p.lastSeen = msg.lastSeen;
 
       pushTrailPoint(p.userId, p.lat, p.lng);
-      mapCtrl.upsertParticipant(p, {
-        isSelf: p.userId === state.userId,
-        isSelected: p.userId === state.selectedUserId,
-        onClick: () => selectParticipant(p.userId, true)
-      });
+      const changedLag = evaluateConvoySpread(false);
+
+      if (changedLag) {
+        rerenderAllOnMap();
+      } else {
+        mapCtrl.upsertParticipant(p, {
+          isSelf: p.userId === state.userId,
+          isSelected: p.userId === state.selectedUserId,
+          isLagging: state.laggingMap.has(p.userId),
+          onClick: () => selectParticipant(p.userId, true)
+        });
+      }
       const trail = state.trails.get(p.userId);
       if (trail && trail.length >= 2) {
         mapCtrl.drawTrail(p.userId, trail, p.color || '#1A73E8');
@@ -408,6 +432,7 @@
       }
 
       renderParticipantsList();
+      renderRegroupBanner();
       if (state.selectedUserId === p.userId) {
         renderFocusCard();
       }
@@ -417,13 +442,8 @@
     if (msg.type === 'participant_updated') {
       const p = msg.participant;
       state.participants.set(p.userId, p);
-      if (p.lat != null && p.lng != null) {
-        mapCtrl.upsertParticipant(p, {
-          isSelf: p.userId === state.userId,
-          isSelected: p.userId === state.selectedUserId,
-          onClick: () => selectParticipant(p.userId, true)
-        });
-      }
+      evaluateConvoySpread(false);
+      rerenderAllOnMap();
       renderParticipantsList();
       if (state.selectedUserId === p.userId) renderFocusCard();
       return;
@@ -432,6 +452,7 @@
     if (msg.type === 'participant_left') {
       state.participants.delete(msg.userId);
       state.trails.delete(msg.userId);
+      state.lagAlertCooldown.delete(msg.userId);
       mapCtrl.removeParticipant(msg.userId);
       if (msg.hostId && state.trip) state.trip.hostId = msg.hostId;
       if (state.selectedUserId === msg.userId) {
@@ -439,6 +460,8 @@
         $('focus-card').classList.add('hidden');
       }
       if (state.followUserId === msg.userId) state.followUserId = null;
+      evaluateConvoySpread(false);
+      rerenderAllOnMap();
       renderParticipantsList();
       updateSimButtons();
       if (msg.userId !== state.userId && msg.name) {
@@ -461,13 +484,50 @@
       if (!state.trip) return;
       state.trip.destination = msg.destination;
       renderDestinationStrip();
-      mapCtrl.setDestination(msg.destination, () => {
-        if (msg.destination) mapCtrl.panTo(msg.destination.lat, msg.destination.lng, 16);
-      });
+      evaluateConvoySpread(true);
+      rerenderAllOnMap();
+      renderParticipantsList();
       if (msg.destination) {
         showToast(`Destino atualizado por ${msg.updatedBy}: ${msg.destination.name}`, 'success');
       } else {
         showToast(`Destino removido por ${msg.updatedBy}.`);
+      }
+      return;
+    }
+
+    if (msg.type === 'regroup_updated') {
+      if (!state.trip) return;
+      state.trip.regroupPoint = msg.regroupPoint || null;
+      renderRegroupBanner();
+      if (msg.regroupPoint) {
+        mapCtrl.setRegroupPoint(msg.regroupPoint, () => {
+          mapCtrl.panTo(msg.regroupPoint.lat, msg.regroupPoint.lng, 16);
+        });
+        playAlertTone('regroup');
+        if (navigator.vibrate) {
+          try { navigator.vibrate([180, 90, 180]); } catch {}
+        }
+        showToast(`Reagrupamento pedido por ${msg.updatedBy}: ${msg.regroupPoint.message}`, 'default', 6000);
+        setTimeout(() => mapCtrl.panTo(msg.regroupPoint.lat, msg.regroupPoint.lng, 15), 250);
+      } else {
+        mapCtrl.setRegroupPoint(null);
+        showToast(`Reagrupamento encerrado por ${msg.updatedBy}.`, 'success');
+      }
+      return;
+    }
+
+    if (msg.type === 'trip_updated') {
+      if (!state.trip) return;
+      if (typeof msg.name === 'string') {
+        state.trip.name = msg.name;
+        $('active-trip-name').textContent = msg.name;
+      }
+      if (msg.convoyAlertMeters !== undefined) {
+        state.trip.convoyAlertMeters = Number(msg.convoyAlertMeters);
+        syncConvoySettingsUi();
+        evaluateConvoySpread(false);
+        rerenderAllOnMap();
+        renderParticipantsList();
       }
       return;
     }
@@ -691,10 +751,13 @@
       mapCtrl.removeParticipant(id);
     }
     mapCtrl.setDestination(null);
+    mapCtrl.setRegroupPoint(null);
 
     state.trip = null;
     state.participants.clear();
     state.trails.clear();
+    state.laggingMap.clear();
+    state.lagAlertCooldown.clear();
     state.selectedUserId = null;
     state.followUserId = null;
     state.hasFittedOnce = false;
@@ -707,12 +770,223 @@
     $('map-fab-stack').classList.add('hidden');
     $('focus-card').classList.add('hidden');
     $('conn-status-pill').classList.add('hidden');
+    $('regroup-alert-banner').classList.add('hidden');
+    $('lag-alert-banner').classList.add('hidden');
     $('entry-shell').classList.remove('hidden');
     document.body.classList.remove('sheet-expanded');
 
     if (location.pathname !== '/') {
       history.pushState(null, '', '/');
     }
+  }
+
+  // ---------- Alerta sonoro opcional (Web Audio) ----------
+  function playAlertTone(kind = 'lag') {
+    if (!state.soundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const freqs = kind === 'regroup' ? [660, 880] : [520];
+      freqs.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.16);
+        gain.gain.setValueAtTime(0.08, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.14);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.15);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 600);
+    } catch {
+      // ignora se bloqueado pelo navegador
+    }
+  }
+
+  function medianValue(nums) {
+    if (nums.length === 0) return 0;
+    const sorted = [...nums].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+  }
+
+  function syncConvoySettingsUi() {
+    const sel = $('convoy-alert-select');
+    if (sel && state.trip) {
+      sel.value = String(state.trip.convoyAlertMeters ?? 2000);
+    }
+    const soundBtn = $('toggle-sound-btn');
+    const soundLbl = $('toggle-sound-label');
+    if (soundBtn && soundLbl) {
+      soundBtn.classList.toggle('is-active', state.soundEnabled);
+      soundBtn.setAttribute('aria-pressed', state.soundEnabled ? 'true' : 'false');
+      soundLbl.textContent = state.soundEnabled ? 'Som: ligado' : 'Som: desligado';
+    }
+  }
+
+  // Detecta quem ficou para trás ou se afastou do comboio
+  function evaluateConvoySpread(silent = false) {
+    const prevIds = Array.from(state.laggingMap.keys()).sort().join(',');
+    state.laggingMap.clear();
+
+    const threshold = Number(state.trip?.convoyAlertMeters ?? 2000);
+    const active = Array.from(state.participants.values()).filter(
+      (p) => p.online !== false && p.sharing !== false && p.lat != null && p.lng != null
+    );
+
+    if (threshold > 0 && active.length >= 2) {
+      const dest = state.trip?.destination;
+      const medLat = medianValue(active.map((p) => p.lat));
+      const medLng = medianValue(active.map((p) => p.lng));
+
+      if (active.length === 2) {
+        const [a, b] = active;
+        const dist = haversineMeters(a.lat, a.lng, b.lat, b.lng);
+        if (dist > threshold) {
+          let lagging = b;
+          let label = 'Afastado';
+          if (dest) {
+            const da = haversineMeters(a.lat, a.lng, dest.lat, dest.lng);
+            const db = haversineMeters(b.lat, b.lng, dest.lat, dest.lng);
+            lagging = da > db ? a : b;
+            label = 'Atrás';
+          }
+          state.laggingMap.set(lagging.userId, { distMeters: dist, label });
+        }
+      } else {
+        const medDestDist = dest ? haversineMeters(medLat, medLng, dest.lat, dest.lng) : null;
+        for (const p of active) {
+          const distFromPack = haversineMeters(p.lat, p.lng, medLat, medLng);
+          if (distFromPack <= threshold) continue;
+          let label = 'Afastado';
+          if (dest && medDestDist != null) {
+            const pDestDist = haversineMeters(p.lat, p.lng, dest.lat, dest.lng);
+            if (pDestDist > medDestDist + threshold * 0.4) {
+              label = 'Atrás';
+            }
+          }
+          state.laggingMap.set(p.userId, { distMeters: distFromPack, label });
+        }
+      }
+    }
+
+    renderLagAlertBanner();
+
+    const now = Date.now();
+    if (!silent && state.laggingMap.size > 0) {
+      let alerted = false;
+      for (const [uid, info] of state.laggingMap.entries()) {
+        const lastTs = state.lagAlertCooldown.get(uid) || 0;
+        if (now - lastTs > LAG_TOAST_COOLDOWN_MS) {
+          state.lagAlertCooldown.set(uid, now);
+          const p = state.participants.get(uid);
+          if (p) {
+            const who = uid === state.userId ? 'Você está' : `${p.name} está`;
+            const where = info.label === 'Atrás' ? 'atrás do grupo' : 'afastado do grupo';
+            showToast(`Atenção: ${who} ${formatDistance(info.distMeters)} ${where}!`, 'default', 5200);
+            alerted = true;
+          }
+        }
+      }
+      if (alerted) playAlertTone('lag');
+    }
+
+    const nextIds = Array.from(state.laggingMap.keys()).sort().join(',');
+    return prevIds !== nextIds;
+  }
+
+  function renderLagAlertBanner() {
+    const card = $('lag-alert-banner');
+    const title = $('lag-alert-title');
+    const list = $('lag-alert-list');
+    if (!card || !title || !list) return;
+
+    if (state.laggingMap.size === 0) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    const count = state.laggingMap.size;
+    title.textContent = count === 1
+      ? '1 moto afastada do comboio'
+      : `${count} motos afastadas do comboio`;
+
+    list.innerHTML = '';
+    const self = state.participants.get(state.userId);
+    for (const [uid, info] of state.laggingMap.entries()) {
+      const p = state.participants.get(uid);
+      if (!p) continue;
+
+      const labelText = uid === state.userId
+        ? `Você (${formatDistance(info.distMeters)})`
+        : `${p.name} (${formatDistance(info.distMeters)} ${info.label === 'Atrás' ? 'atrás' : 'longe'})`;
+
+      const row = createEl('div', { className: 'lag-alert-row' });
+      row.appendChild(createEl('span', { text: labelText }));
+
+      const actions = createEl('div', { className: 'lag-alert-row-actions' });
+      const viewBtn = createEl('button', { type: 'button', className: 'mini-btn', text: 'Ver' });
+      viewBtn.addEventListener('click', () => selectParticipant(uid, true));
+      actions.appendChild(viewBtn);
+
+      if (uid !== state.userId && p.lat != null && p.lng != null) {
+        const routeLink = createEl('a', {
+          className: 'mini-btn accent',
+          href: buildGoogleMapsDirectionsUrl(p.lat, p.lng, self?.lat, self?.lng),
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          text: 'Rota'
+        });
+        actions.appendChild(routeLink);
+      }
+
+      row.appendChild(actions);
+      list.appendChild(row);
+    }
+
+    card.classList.remove('hidden');
+  }
+
+  function renderRegroupBanner() {
+    const banner = $('regroup-alert-banner');
+    if (!banner) return;
+    const rg = state.trip?.regroupPoint;
+    if (!rg) {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    const self = state.participants.get(state.userId);
+    let distPart = '';
+    if (self && self.lat != null && self.lng != null) {
+      distPart = ` · ${formatDistance(haversineMeters(self.lat, self.lng, rg.lat, rg.lng))}`;
+    }
+
+    $('regroup-banner-title').textContent = `Reagrupamento · ${rg.setBy}`;
+    $('regroup-banner-sub').textContent = `${rg.message || rg.name}${distPart}`;
+    $('regroup-banner-route-btn').href = buildGoogleMapsDirectionsUrl(rg.lat, rg.lng, self?.lat, self?.lng);
+    banner.classList.remove('hidden');
+  }
+
+  function openRegroupModal() {
+    if (!state.trip) return;
+    $('regroup-dest-btn').classList.toggle('hidden', !state.trip.destination);
+    $('regroup-clear-btn').classList.toggle('hidden', !state.trip.regroupPoint);
+    $('regroup-here-btn').disabled = !state.lastCoords;
+    openModal('regroup-modal');
+  }
+
+  function sendRegroupPoint(name, lat, lng) {
+    const message = ($('regroup-message-input').value || '').trim() || 'Vamos reagrupar aqui!';
+    wsSend({
+      type: 'set_regroup',
+      regroup: { name, lat, lng, message }
+    });
+    closeModal('regroup-modal');
   }
 
   function renderDestinationStrip() {
@@ -747,6 +1021,9 @@
     const items = Array.from(state.participants.values()).sort((a, b) => {
       if (a.userId === state.userId) return -1;
       if (b.userId === state.userId) return 1;
+      const aLag = state.laggingMap.has(a.userId) ? 1 : 0;
+      const bLag = state.laggingMap.has(b.userId) ? 1 : 0;
+      if (aLag !== bLag) return bLag - aLag;
       if (a.online !== b.online) return a.online ? -1 : 1;
       return a.name.localeCompare(b.name, 'pt-BR');
     });
@@ -760,10 +1037,11 @@
     for (const p of items) {
       const isSelf = p.userId === state.userId;
       const isSelected = p.userId === state.selectedUserId;
+      const lagInfo = state.laggingMap.get(p.userId);
 
       const row = createEl('button', {
         type: 'button',
-        className: `participant-row${isSelected ? ' is-selected' : ''}${p.online === false ? ' is-offline' : ''}`
+        className: `participant-row${isSelected ? ' is-selected' : ''}${p.online === false ? ' is-offline' : ''}${lagInfo ? ' is-lagging' : ''}`
       });
 
       const avatar = createEl('div', {
@@ -780,6 +1058,7 @@
       const nameRow = createEl('div', { className: 'participant-name-row' });
       nameRow.appendChild(createEl('span', { className: 'participant-name', text: p.name }));
       if (isSelf) nameRow.appendChild(createEl('span', { className: 'tag-you', text: 'Você' }));
+      if (lagInfo) nameRow.appendChild(createEl('span', { className: 'tag-lag', text: lagInfo.label }));
       if (p.isSimulated) nameRow.appendChild(createEl('span', { className: 'tag-sim', text: 'Simulado' }));
 
       const statusText = p.online === false
@@ -893,6 +1172,9 @@
     if (state.trip?.destination) {
       coords.push({ lat: state.trip.destination.lat, lng: state.trip.destination.lng });
     }
+    if (state.trip?.regroupPoint) {
+      coords.push({ lat: state.trip.regroupPoint.lat, lng: state.trip.regroupPoint.lng });
+    }
     if (coords.length > 0) {
       state.followUserId = null;
       mapCtrl.fitAll(coords);
@@ -920,12 +1202,19 @@
     openModal('share-modal');
   }
 
-  // ---------- Destino no mapa ----------
-  function setPickingDestination(active) {
+  // ---------- Destino ou ponto de reagrupamento no mapa ----------
+  function setPickingDestination(active, mode = 'destination') {
     state.pickingDestination = active;
+    state.pickingMode = mode;
+    const bannerText = $('pick-destination-banner-text');
+    if (bannerText) {
+      bannerText.textContent = mode === 'regroup'
+        ? 'Toque no mapa para escolher o ponto de reagrupamento'
+        : 'Toque em qualquer ponto do mapa para definir o destino';
+    }
     $('map-viewport').classList.toggle('picking-destination', active);
     $('pick-destination-banner').classList.toggle('hidden', !active);
-    $('fab-pick-dest').classList.toggle('active', active);
+    $('fab-pick-dest').classList.toggle('active', active && mode === 'destination');
   }
 
   function handleMapClick(lat, lng) {
@@ -939,12 +1228,17 @@
       return;
     }
 
+    const mode = state.pickingMode;
     setPickingDestination(false);
     const label = `Ponto (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-    wsSend({
-      type: 'set_destination',
-      destination: { name: label, lat, lng }
-    });
+    if (mode === 'regroup') {
+      sendRegroupPoint(label, lat, lng);
+    } else {
+      wsSend({
+        type: 'set_destination',
+        destination: { name: label, lat, lng }
+      });
+    }
   }
 
   // ---------- Simulação ----------
@@ -1237,6 +1531,75 @@
       Simulator.clearAllBots();
       updateSimButtons();
       showToast('Amigos simulados removidos.');
+    });
+
+    // Reagrupamento do comboio
+    $('open-regroup-btn').addEventListener('click', openRegroupModal);
+    $('lag-alert-regroup-btn').addEventListener('click', openRegroupModal);
+
+    document.querySelectorAll('.regroup-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('regroup-message-input').value = btn.getAttribute('data-msg') || '';
+      });
+    });
+
+    $('regroup-here-btn').addEventListener('click', () => {
+      if (!state.lastCoords) {
+        showToast('Aguardando sua posição no mapa…', 'error');
+        return;
+      }
+      sendRegroupPoint(`Posição de ${state.profile.name || 'Líder'}`, state.lastCoords.lat, state.lastCoords.lng);
+    });
+
+    $('regroup-dest-btn').addEventListener('click', () => {
+      if (!state.trip?.destination) return;
+      sendRegroupPoint(state.trip.destination.name, state.trip.destination.lat, state.trip.destination.lng);
+    });
+
+    $('regroup-pick-map-btn').addEventListener('click', () => {
+      closeModal('regroup-modal');
+      setPickingDestination(true, 'regroup');
+    });
+
+    $('regroup-clear-btn').addEventListener('click', () => {
+      wsSend({ type: 'set_regroup', regroup: null });
+      closeModal('regroup-modal');
+    });
+
+    $('regroup-banner-view-btn').addEventListener('click', () => {
+      if (state.trip?.regroupPoint) {
+        mapCtrl.panTo(state.trip.regroupPoint.lat, state.trip.regroupPoint.lng, 16);
+      }
+    });
+
+    $('regroup-banner-clear-btn').addEventListener('click', () => {
+      wsSend({ type: 'set_regroup', regroup: null });
+    });
+
+    // Configuração do alerta de separação e som
+    $('convoy-alert-select').addEventListener('change', (e) => {
+      const meters = Number(e.target.value);
+      if (!state.trip) return;
+      state.trip.convoyAlertMeters = meters;
+      wsSend({ type: 'update_trip', convoyAlertMeters: meters });
+      evaluateConvoySpread(true);
+      rerenderAllOnMap();
+      renderParticipantsList();
+      showToast(meters === 0 ? 'Alerta de separação desligado.' : `Alerta ajustado para ${formatDistance(meters)}.`);
+    });
+
+    $('toggle-sound-btn').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      try {
+        localStorage.setItem(LS_SOUND_ENABLED, state.soundEnabled ? '1' : '0');
+      } catch {}
+      syncConvoySettingsUi();
+      if (state.soundEnabled) {
+        playAlertTone('lag');
+        showToast('Som de alerta ativado!', 'success');
+      } else {
+        showToast('Som de alerta desligado.');
+      }
     });
 
     // Modal de destino
